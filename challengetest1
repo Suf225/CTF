@@ -1,0 +1,98 @@
+#!/bin/bash
+# Install IIS Windows Feature
+Install-WindowsFeature -Name Web-Server -IncludeManagementTools
+
+# Create Folder for Challenge
+New-Item -Path "C:\inetpub\secretmessage" -ItemType Directory
+
+# Create login.html
+@"
+<!DOCTYPE html>
+<html>
+<head><title>Valentine Login</title></head>
+<body>
+  <h2>Valentine's Love Service</h2>
+  <form method="POST" action="/login.asp">
+    <label>Username: <input name="username" /></label><br>
+    <label>Password: <input type="password" name="password" /></label><br>
+    <input type="submit" value="Login" />
+  </form>
+</body>
+</html>
+"@ | Out-File -FilePath "C:\inetpub\secretmessage\login.html" -Encoding UTF8
+
+Write-Host "Login page created at C:\inetpub\secretmessage\login.html"
+
+# Enable Classic ASP support (required for .asp files)
+Install-WindowsFeature -Name Web-ASP
+
+# Create login.asp
+@"
+<%
+Dim user, pass
+user = Request.Form("username")
+pass = Request.Form("password")
+
+If user = "romeo" And pass = "Juliet4Ever!" Then
+    Response.Redirect "/love.asp"
+Else
+    Response.Status = "401 Unauthorized"
+    Response.Write "Login failed. Your love is unrequited."
+End If
+%>
+"@ | Out-File -FilePath "C:\inetpub\secretmessage\login.asp" -Encoding UTF8
+
+# Create love.asp (with base64 flag)
+@"
+<%
+' base64 of: CTF{LOVE_MESSAGE_Your_Heart_Is_Here}
+Dim loveNote
+loveNote = "Q1RGe0xPVkVfTUVTU0FHRV9Zb3VyX0hlYXJ0X0lTX0hFUkV9"
+
+Response.AddHeader "Love-Note", loveNote
+Response.Write "Love-Note (base64): " & loveNote
+%>
+"@ | Out-File -FilePath "C:\inetpub\secretmessage\love.asp" -Encoding UTF8
+
+Write-Host "ASP files created at C:\inetpub\secretmessage"
+
+# Test if IIS is serving the files
+$siteUrl = "http://localhost/login.html"
+Invoke-WebRequest -Uri $siteUrl -UseBasicParsing | Select-Object StatusCode, Content
+
+# Import IIS module
+Import-Module WebAdministration
+
+# Create a new IIS site (or update Default Web Site)
+New-WebSite -Name "ValentineSite" -Port 80 -PhysicalPath "C:\inetpub\secretmessage" -Force
+
+# Set login.html as default document
+Set-ItemProperty "IIS:\Sites\ValentineSite" -Name defaultDocument.defaultDocument -Value @{collection=@(@{value="login.html"};@{value="login.asp"})}
+
+# Test login page loads
+Invoke-WebRequest -Uri "http://localhost/login.html" -UseBasicParsing | Select-Object StatusCode
+
+# Test failed login (manual browser test recommended for form)
+# Test successful login + love note (manual for now)
+
+# Simulate the "user" traffic using PowerShell (scriptable)
+Invoke-WebRequest -Uri "http://<server-ip>/login.html" -UseBasicParsing
+
+# Simulate login POST (requires form data)
+$loginForm = @{
+    username = "romeo"
+    password = "Juliet4Ever!"
+}
+Invoke-WebRequest -Uri "http://<server-ip>/login.asp" -Method POST -Body $loginForm -UseBasicParsing
+
+# Visit love page
+Invoke-WebRequest -Uri "http://<server-ip>/love.asp" -UseBasicParsing
+
+# List interfaces
+"C:\Program Files\Wireshark\tshark.exe" -D
+
+# Capture (replace 1 with your interface)
+"C:\Program Files\Wireshark\tshark.exe" -i 1 -f "tcp port 80" -a duration:120 -w "C:\inetpub\secretmessage\valentines_love_story.pcap"
+
+# Quick CLI check (requires tshark)
+"C:\Program Files\Wireshark\tshark.exe" -r "C:\inetpub\secretmessage\valentines_love_story.pcap" -Y "http.request.method == POST" -T fields -e http.request.uri -e http.request.full_uri
